@@ -11,10 +11,12 @@ internal sealed class TftSnapshotPublisher : IDisposable
     private readonly CancellationTokenSource stop;
     private readonly HttpClient client;
     private readonly Task sender;
+    private readonly TftOverlayServer overlay;
     private string previous;
 
-    public TftSnapshotPublisher(Uri postUrl)
+    public TftSnapshotPublisher(Uri postUrl, TftOverlayServer overlay = null)
     {
+        this.overlay = overlay;
         if (postUrl == null)
             return;
 
@@ -28,6 +30,8 @@ internal sealed class TftSnapshotPublisher : IDisposable
     public void Reset()
     {
         previous = null;
+        if (overlay != null)
+            overlay.SetSnapshot(null);
     }
 
     public void Publish(string json)
@@ -37,6 +41,8 @@ internal sealed class TftSnapshotPublisher : IDisposable
 
         Console.WriteLine(json);
         previous = json;
+        if (overlay != null)
+            overlay.SetSnapshot(json);
         if (pending != null && !pending.TryAdd(json))
             Console.Error.WriteLine("Snapshot upload queue is full. The snapshot was printed locally.");
     }

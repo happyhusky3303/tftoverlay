@@ -13,30 +13,57 @@ internal static class TftScreenshot
     private static int Main(string[] args)
     {
         bool live = args.Length > 0 && args[0] == "--live";
+        bool preview = args.Length > 0 && args[0] == "--preview";
         int positionalCount = args.Length;
+        int overlayPort = 0;
         Uri postUrl = null;
-        if (live && args.Length >= 4 && args[args.Length - 2] == "--post-url")
+        while ((live || preview) && positionalCount >= 4)
         {
-            if (!Uri.TryCreate(args[args.Length - 1], UriKind.Absolute, out postUrl) ||
-                (postUrl.Scheme != Uri.UriSchemeHttp && postUrl.Scheme != Uri.UriSchemeHttps) ||
-                postUrl.UserInfo.Length != 0 || postUrl.Fragment.Length != 0)
+            string option = args[positionalCount - 2];
+            string value = args[positionalCount - 1];
+            if (option == "--overlay-port")
             {
-                Console.Error.WriteLine("--post-url requires an absolute HTTP or HTTPS URL without credentials or a fragment.");
-                return 2;
+                if (overlayPort != 0 || !int.TryParse(value, out overlayPort) || overlayPort < 1 || overlayPort > 65535)
+                {
+                    Console.Error.WriteLine("--overlay-port requires one port from 1 to 65535.");
+                    return 2;
+                }
             }
+            else if (live && option == "--post-url")
+            {
+                if (postUrl != null || !Uri.TryCreate(value, UriKind.Absolute, out postUrl) ||
+                    (postUrl.Scheme != Uri.UriSchemeHttp && postUrl.Scheme != Uri.UriSchemeHttps) ||
+                    postUrl.UserInfo.Length != 0 || postUrl.Fragment.Length != 0)
+                {
+                    Console.Error.WriteLine("--post-url requires one absolute HTTP or HTTPS URL without credentials or a fragment.");
+                    return 2;
+                }
+            }
+            else
+                break;
+
             positionalCount -= 2;
         }
         if ((positionalCount != 2 && !(live && positionalCount == 3)) ||
-            (live && (args[1].StartsWith("--", StringComparison.Ordinal) ||
-                      (positionalCount == 3 && args[2].StartsWith("--", StringComparison.Ordinal)))))
+            ((live || preview) && (args[1].StartsWith("--", StringComparison.Ordinal) ||
+                                  (positionalCount == 3 && args[2].StartsWith("--", StringComparison.Ordinal)))))
         {
             Console.Error.WriteLine("Usage: TftScreenshot.exe <screenshot.png> <tessdata directory>");
-            Console.Error.WriteLine("       TftScreenshot.exe --live <tessdata directory> [local player name] [--post-url URL]");
+            Console.Error.WriteLine("       TftScreenshot.exe --live <tessdata directory> [local player name] [--post-url URL] [--overlay-port PORT]");
+            Console.Error.WriteLine("       TftScreenshot.exe --preview <snapshot.json> [--overlay-port PORT]");
             return 2;
         }
 
         try
         {
+            if (preview)
+            {
+                string json = File.ReadAllText(args[1]);
+                new JavaScriptSerializer().DeserializeObject(json);
+                TftOverlayServer.Preview(overlayPort == 0 ? 8765 : overlayPort, json);
+                return 0;
+            }
+
             using (var names = new TesseractEngine(args[1], "vie+eng"))
             using (var numbers = new TesseractEngine(args[1], "eng"))
             {
@@ -53,7 +80,8 @@ internal static class TftScreenshot
                 };
                 if (live)
                 {
-                    using (var publisher = new TftSnapshotPublisher(postUrl))
+                    using (var overlay = overlayPort == 0 ? null : new TftOverlayServer(overlayPort))
+                    using (var publisher = new TftSnapshotPublisher(postUrl, overlay))
                         TftLiveCapture.Run(recognize, positionalCount == 3 ? args[2] : null, publisher);
                 }
                 else
@@ -61,7 +89,7 @@ internal static class TftScreenshot
                     {
                         if (image.Width != 1919 || image.Height != 1079)
                             throw new ArgumentException("The screenshot profile expects 1919 x 1079 pixels.");
-                        Console.WriteLine(Read(image, recognize, 5, null, true));
+                        Console.WriteLine(Read(image, recognize, FindLocalRow(image), null, true));
                     }
             }
             return 0;
@@ -81,18 +109,27 @@ internal static class TftScreenshot
         for (int row = 0; row < 8; row++)
         {
             int y = 199 + row * 80;
-            int goldPixels = 0;
-            for (int py = y - 22; py < y + 29; py++)
+            int topGoldPixels = 0;
+            int bottomGoldPixels = 0;
+            for (int py = y - 19; py <= y + 27; py++)
             {
-                for (int x = 1777; x < 1821; x++)
+                if (py > y - 17 && py < y + 20)
+                    continue;
+                for (int x = 1795; x < 1821; x++)
                 {
                     Color pixel = image.GetPixel(x, py);
                     if (pixel.R >= 130 && pixel.R - pixel.G >= 15 && pixel.G - pixel.B >= 30 &&
                         pixel.R - pixel.B >= 75)
-                        goldPixels++;
+                    {
+                        if (py < y)
+                            topGoldPixels++;
+                        else
+                            bottomGoldPixels++;
+                    }
                 }
             }
 
+            int goldPixels = Math.Min(topGoldPixels, bottomGoldPixels);
             if (goldPixels > bestPixels)
             {
                 secondBestPixels = bestPixels;
@@ -102,18 +139,24 @@ internal static class TftScreenshot
             else
                 secondBestPixels = Math.Max(secondBestPixels, goldPixels);
         }
-        return bestPixels >= 100 && bestPixels > secondBestPixels * 2 ? bestRow : -1;
+        return bestPixels >= 20 && bestPixels > secondBestPixels * 2 ? bestRow : -1;
     }
 
     internal static string Read(Bitmap image, RecognizeCrop recognize, int localRow, string localName, bool screenshot)
     {
-        int? gold = ReadNumber(image, 1022, 887, 19, 23, recognize);
-        int? localHealth = ReadNumber(image, 1793, 194 + localRow * 80, 29, 23, recognize);
-        int? localLevel = ReadNumber(image, 383, 885, 15, 22, recognize);
-        if (!screenshot && (!gold.HasValue || !localHealth.HasValue || localLevel.GetValueOrDefault() < 1))
+        if (localRow < 0)
             return null;
 
-        if (screenshot)
+        int? localHealth = ReadNumber(image, 1793, 194 + localRow * 80, 29, 23, recognize);
+        bool localDead = localHealth == 0;
+        int? gold = localDead ? null : ReadNumber(image, 1022, 887, 19, 23, recognize);
+        int? localLevel = localDead
+            ? ReadNumber(image, 1897, 230 + localRow * 80, 13, 14, recognize)
+            : ReadNumber(image, 383, 885, 15, 22, recognize);
+        if (!screenshot && (!localHealth.HasValue || localLevel.GetValueOrDefault() < 1 || (!localDead && !gold.HasValue)))
+            return null;
+
+        if (screenshot && !localDead)
             localName = ReadCrop(image, 967, 445, 85, 18, recognize);
 
         var players = new object[8];
@@ -124,10 +167,25 @@ internal static class TftScreenshot
             string name = local ? localName : ReadCrop(image, 1714, y - 10, 108, 20, recognize);
             int? health = local ? localHealth : ReadNumber(image, 1828, y - 8, 23, 16, recognize);
             int? level = local ? localLevel : ReadNumber(image, 1896, y + 22, 13, 14, recognize);
-            players[row] = new { name = name, health = health, level = level };
+            if (!local && !level.HasValue)
+            {
+                // The player being viewed can have a leaderboard row shifted left.
+                int? shiftedLevel = ReadNumber(image, 1877, y + 22, 13, 14, recognize);
+                if (shiftedLevel.GetValueOrDefault() > 0)
+                {
+                    int? shiftedHealth = ReadNumber(image, 1820, y - 8, 13, 16, recognize);
+                    if (shiftedHealth.HasValue)
+                    {
+                        health = shiftedHealth;
+                        level = shiftedLevel;
+                    }
+                }
+            }
+            string condition = health.HasValue ? (health.Value == 0 ? "dead" : "alive") : null;
+            players[row] = new { name = name, health = health, level = level, condition = condition };
         }
 
-        int? streakCount = ReadNumber(image, 1141, 879, 16, 24, recognize);
+        int? streakCount = localDead ? null : ReadNumber(image, 1141, 879, 16, 24, recognize);
         return new JavaScriptSerializer().Serialize(new
         {
             gold = gold,
@@ -200,4 +258,3 @@ internal static class TftScreenshot
         }
     }
 }
-

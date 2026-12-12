@@ -2,6 +2,8 @@
 
 This C# console MVP reads one PNG and writes one JSON snapshot to stdout. The crop profile is calibrated for the attached 1919 × 1079 screenshot, with the highlighted local player in row six and their name visible over the board. The `streak` object contains the displayed `count` and a `type` of `win` for orange, `draw` for zero, or `lose` for blue. An unreadable count or inconclusive classification is emitted as `null`.
 
+Each player has a `condition` field. It is `alive` above zero health, `dead` at zero, and `null` when health is unreadable. After local elimination the leaderboard can still be read, with `gold` and streak fields set to `null` while the shop is absent.
+
 ## Build and run on Windows x64
 
 Extract the [Tesseract 5.2.0 NuGet package](https://www.nuget.org/packages/Tesseract/5.2.0) to a folder. Put `eng.traineddata` and `vie.traineddata` from [tessdata_best](https://github.com/tesseract-ocr/tessdata_best) into a separate tessdata directory. The wrapper uses the Microsoft Visual C++ x64 runtime.
@@ -15,7 +17,7 @@ New-Item -ItemType Directory -Force "$bin\x64" | Out-Null
 Copy-Item -LiteralPath "$package\lib\net48\Tesseract.dll" -Destination $bin
 Get-ChildItem "$package\x64" -File | Copy-Item -Destination "$bin\x64"
 
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 "/out:$bin\TftScreenshot.exe" "/reference:$bin\Tesseract.dll" /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Net.Http.dll TftScreenshot.cs TftLiveCapture.cs TftSnapshotPublisher.cs
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 "/out:$bin\TftScreenshot.exe" "/reference:$bin\Tesseract.dll" /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Net.Http.dll /resource:TftOverlay.html,TftOverlay.html TftScreenshot.cs TftLiveCapture.cs TftSnapshotPublisher.cs TftOverlayServer.cs
 if ($LASTEXITCODE -eq 0) {
     & "$bin\TftScreenshot.exe" 'C:\path\to\screenshot.png' $tessdata
 }
@@ -42,3 +44,17 @@ The app samples once per second when OCR completes within that interval. It writ
 ```
 
 The app still prints each changed snapshot to stdout and queues the same JSON for an HTTP POST with `Content-Type: application/json; charset=utf-8`. Uploads run in order with a five-second request timeout. The queue holds up to 32 waiting snapshots. Failed requests and snapshots skipped when the queue is full are reported to stderr. Ctrl+C gives queued uploads up to five seconds to finish. Leave off `--post-url` for local output only.
+
+## OBS Browser Source overlay
+
+```powershell
+& "$bin\TftScreenshot.exe" --live $tessdata 'your TFT display name' --overlay-port 8765
+```
+
+In OBS, add a Browser Source with **Local file** off, URL `http://127.0.0.1:8765/`, width **360**, and height **620**. Place it on the right side of the scene. The page background is transparent. The app serves the overlay on the loopback address and updates it from the same snapshots it prints. You can combine `--overlay-port` with `--post-url`.
+
+To try the design without opening a match, run the command below from the project directory. Use Ctrl+C to stop either mode.
+
+```powershell
+& "$bin\TftScreenshot.exe" --preview .\screenshot-result.json --overlay-port 8765
+```

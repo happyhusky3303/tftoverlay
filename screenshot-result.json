@@ -8,42 +8,50 @@
     {
       "name": "AlbusMT",
       "health": 100,
-      "level": 3
+      "level": 3,
+      "condition": "alive"
     },
     {
       "name": "SWT Gio Bac",
       "health": 100,
-      "level": 3
+      "level": 3,
+      "condition": "alive"
     },
     {
       "name": "HonMaGanDa",
       "health": 100,
-      "level": 4
+      "level": 4,
+      "condition": "alive"
     },
     {
       "name": "need some peace",
       "health": 100,
-      "level": 3
+      "level": 3,
+      "condition": "alive"
     },
     {
       "name": "hoitoilamgiha",
       "health": 96,
-      "level": 3
+      "level": 3,
+      "condition": "alive"
     },
     {
       "name": "happyhusky",
       "health": 96,
-      "level": 3
+      "level": 3,
+      "condition": "alive"
     },
     {
       "name": "KatwinD",
       "health": 96,
-      "level": 4
+      "level": 4,
+      "condition": "alive"
     },
     {
       "name": "EddieWins777",
       "health": 95,
-      "level": 3
+      "level": 3,
+      "condition": "alive"
     }
   ]
 }
