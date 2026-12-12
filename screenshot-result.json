@@ -1,0 +1,49 @@
+{
+  "gold": 7,
+  "streak": {
+    "count": 1,
+    "type": "lose"
+  },
+  "players": [
+    {
+      "name": "AlbusMT",
+      "health": 100,
+      "level": 3
+    },
+    {
+      "name": "SWT Gio Bac",
+      "health": 100,
+      "level": 3
+    },
+    {
+      "name": "HonMaGanDa",
+      "health": 100,
+      "level": 4
+    },
+    {
+      "name": "need some peace",
+      "health": 100,
+      "level": 3
+    },
+    {
+      "name": "hoitoilamgiha",
+      "health": 96,
+      "level": 3
+    },
+    {
+      "name": "happyhusky",
+      "health": 96,
+      "level": 3
+    },
+    {
+      "name": "KatwinD",
+      "health": 96,
+      "level": 4
+    },
+    {
+      "name": "EddieWins777",
+      "health": 95,
+      "level": 3
+    }
+  ]
+}
