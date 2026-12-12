@@ -12,11 +12,16 @@ internal sealed class TftSnapshotPublisher : IDisposable
     private readonly HttpClient client;
     private readonly Task sender;
     private readonly TftOverlayServer overlay;
+    private readonly Action<string> output;
+    private readonly Action<string> report;
     private string previous;
 
-    public TftSnapshotPublisher(Uri postUrl, TftOverlayServer overlay = null)
+    public TftSnapshotPublisher(Uri postUrl, TftOverlayServer overlay = null,
+        Action<string> output = null, Action<string> report = null)
     {
         this.overlay = overlay;
+        this.output = output ?? Console.WriteLine;
+        this.report = report ?? Console.Error.WriteLine;
         if (postUrl == null)
             return;
 
@@ -39,12 +44,12 @@ internal sealed class TftSnapshotPublisher : IDisposable
         if (string.Equals(previous, json, StringComparison.Ordinal))
             return;
 
-        Console.WriteLine(json);
+        output(json);
         previous = json;
         if (overlay != null)
             overlay.SetSnapshot(json);
         if (pending != null && !pending.TryAdd(json))
-            Console.Error.WriteLine("Snapshot upload queue is full. The snapshot was printed locally.");
+            report("Snapshot upload queue is full. The snapshot was printed locally.");
     }
 
     private async Task SendPending(Uri postUrl)
@@ -62,25 +67,25 @@ internal sealed class TftSnapshotPublisher : IDisposable
                             request, HttpCompletionOption.ResponseHeadersRead, stop.Token).ConfigureAwait(false))
                         {
                             if (!response.IsSuccessStatusCode)
-                                Console.Error.WriteLine("Snapshot upload returned HTTP " + (int)response.StatusCode + ".");
+                                report("Snapshot upload returned HTTP " + (int)response.StatusCode + ".");
                         }
                     }
                 }
                 catch (HttpRequestException)
                 {
-                    Console.Error.WriteLine("Snapshot upload failed due to a network error.");
+                    report("Snapshot upload failed due to a network error.");
                 }
                 catch (OperationCanceledException)
                 {
                     if (stop.IsCancellationRequested)
                         throw;
-                    Console.Error.WriteLine("Snapshot upload timed out.");
+                    report("Snapshot upload timed out.");
                 }
             }
         }
         catch (OperationCanceledException)
         {
-            Console.Error.WriteLine("Snapshot upload stopped before the queue drained.");
+            report("Snapshot upload stopped before the queue drained.");
         }
     }
 

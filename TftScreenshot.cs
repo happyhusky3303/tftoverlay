@@ -64,20 +64,9 @@ internal static class TftScreenshot
                 return 0;
             }
 
-            using (var names = new TesseractEngine(args[1], "vie+eng"))
-            using (var numbers = new TesseractEngine(args[1], "eng"))
+            Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+            WithOcr(args[1], recognize =>
             {
-                if (!numbers.SetVariable("tessedit_char_whitelist", "0123456789"))
-                    throw new InvalidOperationException("Could not configure digit recognition.");
-
-                Console.OutputEncoding = new System.Text.UTF8Encoding(false);
-                RecognizeCrop recognize = (bytes, digitsOnly) =>
-                {
-                    TesseractEngine engine = digitsOnly ? numbers : names;
-                    using (var pix = Pix.LoadFromMemory(bytes))
-                    using (var page = engine.Process(pix, PageSegMode.SingleLine))
-                        return page.GetText();
-                };
                 if (live)
                 {
                     using (var overlay = overlayPort == 0 ? null : new TftOverlayServer(overlayPort))
@@ -85,19 +74,42 @@ internal static class TftScreenshot
                         TftLiveCapture.Run(recognize, positionalCount == 3 ? args[2] : null, publisher);
                 }
                 else
-                    using (var image = new Bitmap(args[0]))
-                    {
-                        if (image.Width != 1919 || image.Height != 1079)
-                            throw new ArgumentException("The screenshot profile expects 1919 x 1079 pixels.");
-                        Console.WriteLine(Read(image, recognize, FindLocalRow(image), null, true));
-                    }
-            }
+                    Console.WriteLine(ReadScreenshot(args[0], recognize));
+            });
             return 0;
         }
         catch (Exception error)
         {
             Console.Error.WriteLine(error.Message);
             return 1;
+        }
+    }
+
+    internal static void WithOcr(string tessdata, Action<RecognizeCrop> action)
+    {
+        using (var names = new TesseractEngine(tessdata, "vie+eng"))
+        using (var numbers = new TesseractEngine(tessdata, "eng"))
+        {
+            if (!numbers.SetVariable("tessedit_char_whitelist", "0123456789"))
+                throw new InvalidOperationException("Could not configure digit recognition.");
+
+            action((bytes, digitsOnly) =>
+            {
+                TesseractEngine engine = digitsOnly ? numbers : names;
+                using (var pix = Pix.LoadFromMemory(bytes))
+                using (var page = engine.Process(pix, PageSegMode.SingleLine))
+                    return page.GetText();
+            });
+        }
+    }
+
+    internal static string ReadScreenshot(string path, RecognizeCrop recognize)
+    {
+        using (var image = new Bitmap(path))
+        {
+            if (image.Width != 1919 || image.Height != 1079)
+                throw new ArgumentException("The screenshot profile expects 1919 x 1079 pixels.");
+            return Read(image, recognize, FindLocalRow(image), null, true);
         }
     }
 

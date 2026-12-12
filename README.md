@@ -4,6 +4,20 @@ This C# console MVP reads one PNG and writes one JSON snapshot to stdout. The cr
 
 Each player has a `condition` field. It is `alive` above zero health, `dead` at zero, and `null` when health is unreadable. After local elimination the leaderboard can still be read, with `gold` and streak fields set to `null` while the shop is absent.
 
+## Windows desktop app
+
+Open [TftOverlay.exe](dist/TftOverlay.exe) from the `dist` folder. Keep `Tesseract.dll`, `x64`, and `tessdata` beside it. The package targets Windows x64 with .NET Framework 4.8 and the Microsoft Visual C++ x64 runtime.
+
+- Use **Start live capture** for a match or **Preview screenshot** to open a supported PNG or saved snapshot JSON. Preview stays local.
+- Once the server starts, use **Open overlay** or **Copy OBS URL**. The default Browser Source URL is `http://127.0.0.1:8765/` at **360 × 620**.
+- Set the optional **Upload URL** before starting live capture to POST changed snapshots. The latest JSON appears in the app. **Stop** ends the capture or preview and closes its local server.
+
+To rebuild the desktop and command-line executables from an extracted Tesseract package and the model directory described below, run:
+
+```powershell
+.\Build-TftOverlay.ps1 -Package 'C:\path\to\extracted-package' -Tessdata 'C:\path\to\tessdata'
+```
+
 ## Build and run on Windows x64
 
 Extract the [Tesseract 5.2.0 NuGet package](https://www.nuget.org/packages/Tesseract/5.2.0) to a folder. Put `eng.traineddata` and `vie.traineddata` from [tessdata_best](https://github.com/tesseract-ocr/tessdata_best) into a separate tessdata directory. The wrapper uses the Microsoft Visual C++ x64 runtime.

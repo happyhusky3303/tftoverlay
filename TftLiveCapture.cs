@@ -10,8 +10,6 @@ internal static class TftLiveCapture
 {
     public static void Run(RecognizeCrop recognize, string localName, TftSnapshotPublisher publisher)
     {
-        // Per-monitor DPI awareness keeps client bounds in physical pixels.
-        SetThreadDpiAwarenessContext(new IntPtr(-4));
         using (var stop = new ManualResetEvent(false))
         {
             ConsoleCancelEventHandler cancel = (sender, args) =>
@@ -22,7 +20,8 @@ internal static class TftLiveCapture
             Console.CancelKeyPress += cancel;
             try
             {
-                Poll(recognize, localName, publisher, stop);
+                Console.Error.WriteLine("Waiting for a foreground TFT match with the supported HUD.");
+                Run(recognize, localName, publisher, stop);
             }
             finally
             {
@@ -31,12 +30,13 @@ internal static class TftLiveCapture
         }
     }
 
-    private static void Poll(RecognizeCrop recognize, string localName, TftSnapshotPublisher publisher, WaitHandle stop)
+    internal static void Run(RecognizeCrop recognize, string localName, TftSnapshotPublisher publisher, WaitHandle stop)
     {
+        // Per-monitor DPI awareness keeps client bounds in physical pixels.
+        SetThreadDpiAwarenessContext(new IntPtr(-4));
         var clock = Stopwatch.StartNew();
         IntPtr lastWindow = IntPtr.Zero;
         int missingHud = 0;
-        Console.Error.WriteLine("Waiting for a foreground TFT match with the supported HUD.");
 
         while (!stop.WaitOne(0))
         {
