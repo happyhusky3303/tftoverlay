@@ -105,23 +105,23 @@ function render(snapshot, emptyMessage) {
   roster.replaceChildren(...players.slice(0, 8).map(playerRow));
 }
 
-async function update() {
+const events = new EventSource("/events");
+events.onmessage = ({ data }) => {
   try {
-    const response = await fetch("/snapshot", { cache: "no-store" });
-    if (!response.ok) throw new Error("Snapshot unavailable");
-    const text = await response.text();
-    if (text !== previous) {
-      render(JSON.parse(text));
-      previous = text;
+    const snapshot = JSON.parse(data);
+    if (data !== previous || !statusLine.hidden) {
+      render(snapshot);
+      previous = data;
     }
   } catch {
-    previous = undefined;
-    render(null, "Overlay disconnected");
-  } finally {
-    setTimeout(update, 750);
+    statusLine.hidden = false;
+    statusLine.textContent = "Snapshot unavailable";
   }
-}
-update();
+};
+events.onerror = () => {
+  statusLine.hidden = false;
+  statusLine.textContent = "Reconnecting to overlay…";
+};
 </script>
 </body>
 </html>

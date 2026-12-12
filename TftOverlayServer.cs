@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -14,7 +15,12 @@ internal sealed class TftOverlayServer : IDisposable
     private readonly string host;
     private readonly byte[] page;
     private readonly Task worker;
+    private readonly object gate = new object();
+    private readonly HashSet<TcpClient> clients = new HashSet<TcpClient>();
     private string snapshot = "null";
+    private long revision;
+    private int eventStreams;
+    private bool stopping;
 
     public TftOverlayServer(int port)
     {
@@ -43,7 +49,15 @@ internal sealed class TftOverlayServer : IDisposable
 
     public void SetSnapshot(string json)
     {
-        Volatile.Write(ref snapshot, json ?? "null");
+        lock (gate)
+        {
+            string next = json ?? "null";
+            if (stopping || string.Equals(snapshot, next, StringComparison.Ordinal))
+                return;
+            snapshot = next;
+            revision++;
+            Monitor.PulseAll(gate);
+        }
     }
 
     public static void Preview(int port, string json)
@@ -71,11 +85,33 @@ internal sealed class TftOverlayServer : IDisposable
             catch (SocketException) { break; }
             catch (InvalidOperationException) { break; }
 
-            using (client)
+            lock (gate)
             {
-                try { Respond(client.GetStream()); }
-                catch (IOException) { }
-                catch (SocketException) { }
+                if (stopping || clients.Count >= 16)
+                {
+                    client.Close();
+                    continue;
+                }
+                clients.Add(client);
+            }
+            Task.Factory.StartNew(() => HandleClient(client), TaskCreationOptions.LongRunning);
+        }
+    }
+
+    private void HandleClient(TcpClient client)
+    {
+        try { Respond(client.GetStream()); }
+        catch (IOException) { }
+        catch (SocketException) { }
+        catch (ObjectDisposedException) { }
+        catch (InvalidOperationException) { }
+        finally
+        {
+            client.Close();
+            lock (gate)
+            {
+                clients.Remove(client);
+                Monitor.PulseAll(gate);
             }
         }
     }
@@ -99,15 +135,81 @@ internal sealed class TftOverlayServer : IDisposable
         else if (request[1] == "/")
             Write(stream, "200 OK", "text/html; charset=utf-8", page);
         else if (request[1] == "/snapshot")
-            Write(stream, "200 OK", "application/json; charset=utf-8",
-                Encoding.UTF8.GetBytes(Volatile.Read(ref snapshot)));
+        {
+            string current;
+            lock (gate)
+                current = snapshot;
+            Write(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(current));
+        }
+        else if (request[1] == "/events")
+            StreamEvents(stream);
         else
             Write(stream, "404 Not Found", "text/plain", new byte[0]);
     }
 
+    private void StreamEvents(NetworkStream stream)
+    {
+        bool accepted;
+        lock (gate)
+        {
+            accepted = !stopping && eventStreams < 8;
+            if (accepted)
+                eventStreams++;
+        }
+        if (!accepted)
+        {
+            Write(stream, "503 Service Unavailable", "text/plain", new byte[0]);
+            return;
+        }
+
+        try
+        {
+            stream.WriteTimeout = 2000;
+            WriteUtf8(stream, "HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\n" +
+                "Content-Type: text/event-stream; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\n\r\n" +
+                "retry: 1000\n\n");
+
+            long sentRevision = -1;
+            while (true)
+            {
+                string data = null;
+                var heartbeat = Stopwatch.StartNew();
+                lock (gate)
+                {
+                    while (!stopping && revision == sentRevision && heartbeat.ElapsedMilliseconds < 10000)
+                        Monitor.Wait(gate, Math.Max(1, 10000 - (int)heartbeat.ElapsedMilliseconds));
+                    if (stopping)
+                        return;
+                    if (revision != sentRevision)
+                    {
+                        data = snapshot;
+                        sentRevision = revision;
+                    }
+                }
+
+                // Socket writes stay outside the snapshot lock.
+                if (data == null)
+                    WriteUtf8(stream, ": heartbeat\n\n");
+                else
+                    WriteUtf8(stream, "data: " + data.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\ndata: ") + "\n\n");
+            }
+        }
+        finally
+        {
+            lock (gate)
+                eventStreams--;
+        }
+    }
+
+    private static void WriteUtf8(NetworkStream stream, string value)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(value);
+        stream.Write(bytes, 0, bytes.Length);
+    }
+
     private static string ReadHeaders(NetworkStream stream)
     {
-        // OBS only needs two small GET endpoints. Bound header size and read time.
+        // Bound header size and read time before dispatching a request.
         var buffer = new byte[8192];
         var clock = Stopwatch.StartNew();
         int length = 0;
@@ -139,7 +241,19 @@ internal sealed class TftOverlayServer : IDisposable
 
     public void Dispose()
     {
+        lock (gate)
+        {
+            stopping = true;
+            Monitor.PulseAll(gate);
+        }
         listener.Stop();
         worker.GetAwaiter().GetResult();
+        lock (gate)
+        {
+            foreach (TcpClient client in clients)
+                client.Close();
+            while (clients.Count > 0)
+                Monitor.Wait(gate);
+        }
     }
 }

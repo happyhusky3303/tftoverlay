@@ -51,10 +51,14 @@ The app still prints each changed snapshot to stdout and queues the same JSON fo
 & "$bin\TftScreenshot.exe" --live $tessdata 'your TFT display name' --overlay-port 8765
 ```
 
-In OBS, add a Browser Source with **Local file** off, URL `http://127.0.0.1:8765/`, width **360**, and height **620**. Place it on the right side of the scene. The page background is transparent. The app serves the overlay on the loopback address and updates it from the same snapshots it prints. You can combine `--overlay-port` with `--post-url`.
+In OBS, add a Browser Source with **Local file** off, URL `http://127.0.0.1:8765/`, width **360**, and height **620**. Place it on the right side of the scene. The page background is transparent. The app serves the overlay on the loopback address and pushes the same snapshots it prints as server-sent events. The browser reconnects automatically after a brief disconnect. Match resets clear the standings. You can combine `--overlay-port` with `--post-url`.
 
 To try the design without opening a match, run the command below from the project directory. Use Ctrl+C to stop either mode.
 
 ```powershell
 & "$bin\TftScreenshot.exe" --preview .\screenshot-result.json --overlay-port 8765
 ```
+
+### Update timing
+
+The overlay receives a change after OCR publishes it. In a 30-update headless Edge test, measured p95 delivery and render time fell from about 768 ms with polling to about 4 ms with streaming. These timings exclude TFT capture and OCR. Live capture still targets one sample per second, and HUD-to-overlay latency during an actual TFT match in OBS remains unmeasured. If you already have a Browser Source open from an older build, refresh its browser cache once after restarting the app.
